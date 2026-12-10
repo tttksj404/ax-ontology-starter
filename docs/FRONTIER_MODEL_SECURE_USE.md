@@ -3,6 +3,7 @@
 기준일 **2026-12-10**. 이 문서의 원칙은 하나입니다. **데이터 등급 때문에 프런티어 모델(Claude·GPT·Gemini 최신 모델) 사용을 포기하지 않는다. 등급이 높을수록 모델에 보내는 데이터 형태를 바꾼다.** 기밀 등급 엑셀도, 소송 비밀이 담긴 법률 문서도 프런티어 모델의 추론 능력을 씁니다. 바뀌는 것은 모델이 보는 데이터의 형태뿐입니다.
 
 - 근거 원자료: [프런티어 보안 배포 경로 조사](research/2026-12/frontier_secure_deployment.md), [프런티어 AI 보안 업무 활용 조사](research/2026-12/frontier_ai_for_security.md)
+- **실제 프런티어 모델 시연 기록**: [FRONTIER_DEMO.md](FRONTIER_DEMO.md) (claude-opus-5-5로 기밀 계약서·고객원장 처리, 전송본 원문 0건)
 - 실행 코드: [examples/secure-office-ax](../examples/secure-office-ax/README.md)의 `soa frontier-excel`, `soa frontier-legal`, `soa route-check`
 - 앞선 [엑셀·법무 AX 보안 도입 플레이북](KOREA_SECURE_AX_PLAYBOOK.md)의 등급·위협 정의를 그대로 씁니다.
 

@@ -13,7 +13,7 @@
 | 회사 적용 전 확인 | [v0.3 전달 결과와 알려진 권고 8개](docs/V03_RELEASE.md) |
 | 바로 받아 실행 | [v0.3.0 릴리즈](https://github.com/tttksj404/ax-ontology-starter/releases/tag/v0.3.0) 또는 아래 clone 명령 |
 | 엑셀·법무 보안 도입(2026-12) | [한국 기업 엑셀·법무 AX 보안 도입 플레이북](docs/KOREA_SECURE_AX_PLAYBOOK.md), 폐쇄망 실행 도구 [examples/secure-office-ax](examples/secure-office-ax/README.md) |
-| 보안 이슈가 있어도 프런티어 모델 사용 | [등급별 변환(가명화·일반화·추상화·스키마 전용)으로 Claude·GPT·Gemini를 모든 등급에 쓰는 방법](docs/FRONTIER_MODEL_SECURE_USE.md), 프런티어를 보안 업무 자체에 쓰는 법(금융위 고성능 AI 망분리 예외) |
+| 보안 이슈가 있어도 프런티어 모델 사용 | [실제 시연 기록(claude-opus-5-5, 기밀 계약서·고객원장)](docs/FRONTIER_DEMO.md), [등급별 변환(가명화·일반화·추상화·스키마 전용)으로 Claude·GPT·Gemini를 모든 등급에 쓰는 방법](docs/FRONTIER_MODEL_SECURE_USE.md), 프런티어를 보안 업무 자체에 쓰는 법(금융위 고성능 AI 망분리 예외) |
 | 검증 범위와 이력 | [실행 검증 보고서](docs/V03_VERIFICATION.md), [GitHub 게시 범위](docs/GITHUB_GUIDE.md) |
 
 서버·네트워크가 있어도 회사별 신원, 데이터 계약, 반출 정책, 업무 책임자, 현업 평가셋은 연결해야 합니다. 합성 데모의 성공은 실제 회사 배포·보안 인증·모델 품질·ROI를 입증하지 않습니다.

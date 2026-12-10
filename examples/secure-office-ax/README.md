@@ -56,6 +56,8 @@ soa frontier-legal samples/contract_sample.txt --checklist samples/checklist.txt
 
 `--terms 이름목록.txt`는 문맥상 당사자 정의가 없는 사람·회사·프로젝트 이름을 항상 토큰으로 바꿉니다(정규식이 못 잡는 이름 보완). `--dump-sent 전송내용.txt`는 변환 후 실제로 프런티어에 보낸 내용을 파일로 남겨 보안 담당자가 검토할 수 있게 합니다.
 
+실제 프런티어 모델로 바로 확인하려면 `./demo/run_demo.sh`를 실행합니다. 설치된 Claude Code CLI를 전송 경로로 쓰는 `--via-claude-cli`로 기밀 계약서 검토와 기밀 고객원장 집계를 돌리며, 기록은 [FRONTIER_DEMO.md](../../docs/FRONTIER_DEMO.md)에 있습니다.
+
 `--dry-run`은 네트워크와 API 키 없이 가짜 모델로 같은 변환·검사·감사 파이프라인을 돌립니다. 실제 호출 전에 `export ANTHROPIC_API_KEY=...`처럼 경로 파일의 `api_key_env` 변수를 설정합니다.
 
 ## 종료 코드
@@ -71,7 +73,7 @@ soa frontier-legal samples/contract_sample.txt --checklist samples/checklist.txt
 
 ## 2026-12-10 검증 기록
 
-- `pytest -q`: 84 passed (Python 3.14, openpyxl 3.1), ruff check·format 통과
+- `pytest -q`: 85 passed (Python 3.14, openpyxl 3.1), ruff check·format 통과
 - 프런티어 경로 스모크(`--dry-run --dump-sent`): 기밀 계약서 전송본에 당사자명·금액·날짜·계좌·전화·이메일·주소 원문 0건, 기밀 엑셀 전송본에 실제 셀 값 0건(열 이름·형식 패턴·가짜 행만)
 - 새 가상환경에 `pip install -e '.[dev]'` 후 `soa` 명령 6개 실행: 정상 파일 scan 0, 악성 파일 scan·excel 2(출력 파일 미생성), 외부 base-url 3(출력 파일 미생성), 감사 로그 한 줄 변조 시 1, 인터넷 연결된 PC의 egress-check 1
 

@@ -23,6 +23,7 @@ from .codegen import (
 )
 from .excel_ax import UnsafeWorkbook, process_workbook
 from .frontier import (
+    ClaudeCliTransport,
     DataClass,
     FrontierChat,
     FrontierGateway,
@@ -120,7 +121,10 @@ def _route(args: argparse.Namespace) -> FrontierRoute:
 def _level_line(planned: TransformLevel, gateway: FrontierGateway) -> str:
     used = gateway.last_level
     extra = f" (잔여 검사로 {used}까지 상향)" if used is not None and used != planned else ""
-    return f"변환 수준: {planned}{extra}"
+    via = ""
+    if isinstance(gateway.transport, ClaudeCliTransport) and gateway.transport.models_used:
+        via = f" · 호출 모델: {', '.join(gateway.transport.models_used)}"
+    return f"변환 수준: {planned}{extra}{via}"
 
 
 def _frontier_gateway(
@@ -130,6 +134,8 @@ def _frontier_gateway(
     audit: AuditLog,
     transport: Callable[[str, str], str] | None,
 ) -> FrontierGateway:
+    if getattr(args, "via_claude_cli", False) and transport is None:
+        transport = ClaudeCliTransport(model=args.cli_model)
     if args.terms:
         terms = [t.strip() for t in Path(args.terms).read_text(encoding="utf-8").splitlines()]
         vault.add_terms([t for t in terms if t and not t.startswith("#")])
@@ -289,6 +295,12 @@ def build_parser() -> argparse.ArgumentParser:
         )
         sp.add_argument("--vault", default=".soa/vault.json")
         sp.add_argument("--audit", default=".soa/audit.jsonl")
+        sp.add_argument(
+            "--via-claude-cli",
+            action="store_true",
+            help="HTTPS API 대신 설치된 claude CLI로 프런티어 호출(시연·개인 검증용)",
+        )
+        sp.add_argument("--cli-model", help="--via-claude-cli에서 쓸 모델(생략 시 CLI 기본값)")
         sp.add_argument("--terms", help="항상 토큰으로 바꿀 이름·회사명·프로젝트명 목록(한 줄에 하나)")
         sp.add_argument("--dump-sent", help="변환 후 프런티어로 실제 보낸 내용을 이 파일에 저장(검토용)")
 

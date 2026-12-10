@@ -197,3 +197,19 @@ def test_frontier_chat_json_roundtrip(tmp_path):
     chat = FrontierChat(g, DataClass.INTERNAL)
     assert chat.model == "m"
     assert chat.json_chat("s", "u")["quote"] == "주식회사 가나다 계약"
+
+
+def test_date_token_meaning_is_explained_to_model(tmp_path):
+    seen = {}
+
+    def transport(system, user):
+        seen["system"] = system
+        return "ok"
+
+    route = FrontierRoute("r", "https://a.example.com/v1", "m", "K", zdr=True)
+    gw = FrontierGateway(route, PiiVault(), AuditLog(tmp_path / "a.jsonl"), transport=transport)
+    gw.chat(
+        "검토하라.", "납품은 2026년 3월 31일, 대금은 2026년 4월 30일까지 1,000,000원.", DataClass.SENSITIVE
+    )
+    assert "가장 이른 날짜" in seen["system"]
+    assert "자릿수 범위" in seen["system"]

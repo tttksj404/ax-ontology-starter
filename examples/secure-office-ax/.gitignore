@@ -1,0 +1,6 @@
+.soa/
+__pycache__/
+.pytest_cache/
+*.pyc
+out/*.xlsx
+samples/*.xlsx

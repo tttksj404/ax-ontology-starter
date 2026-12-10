@@ -1,0 +1,23 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "secure-office-ax"
+version = "0.1.0"
+description = "폐쇄망 로컬 LLM으로 엑셀·법률 문서를 안전하게 처리하는 참조 툴킷"
+requires-python = ">=3.12"
+dependencies = ["openpyxl>=3.1"]
+
+[project.optional-dependencies]
+dev = ["pytest>=8"]
+
+[project.scripts]
+soa = "secure_office_ax.cli:main"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/secure_office_ax"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]

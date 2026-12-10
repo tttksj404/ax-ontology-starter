@@ -12,6 +12,7 @@
 | 확인된 검증 | 421개 테스트, 린트·타입 검사, 설치본·이전 DB 검사, 독립 Sol 검토와 실제 Opus 5.5 정적 감사 |
 | 회사 적용 전 확인 | [v0.3 전달 결과와 알려진 권고 8개](docs/V03_RELEASE.md) |
 | 바로 받아 실행 | [v0.3.0 릴리즈](https://github.com/tttksj404/ax-ontology-starter/releases/tag/v0.3.0) 또는 아래 clone 명령 |
+| 엑셀·법무 보안 도입(2026-12) | [한국 기업 엑셀·법무 AX 보안 도입 플레이북](docs/KOREA_SECURE_AX_PLAYBOOK.md), 폐쇄망 실행 도구 [examples/secure-office-ax](examples/secure-office-ax/README.md) |
 | 검증 범위와 이력 | [실행 검증 보고서](docs/V03_VERIFICATION.md), [GitHub 게시 범위](docs/GITHUB_GUIDE.md) |
 
 서버·네트워크가 있어도 회사별 신원, 데이터 계약, 반출 정책, 업무 책임자, 현업 평가셋은 연결해야 합니다. 합성 데모의 성공은 실제 회사 배포·보안 인증·모델 품질·ROI를 입증하지 않습니다.

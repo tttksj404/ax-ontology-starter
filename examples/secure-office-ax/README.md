@@ -18,7 +18,7 @@
 ```bash
 python -m venv .venv && . .venv/bin/activate
 pip install -e '.[dev]'
-pytest -q                                   # 48개 테스트, 모델·네트워크 불필요
+pytest -q                                   # 98개 테스트, 모델·네트워크 불필요
 python samples/make_samples.py              # 합성 샘플(정상/악성 엑셀) 생성
 
 soa scan samples/inquiries_malicious.xlsx   # 숨은 지시 탐지, high면 종료코드 2
@@ -30,6 +30,19 @@ soa egress-check                            # 폐쇄망이면 PASS, 외부 접�
 ```
 
 `--dry-run`은 규칙 기반 가짜 모델을 씁니다. 실제 사내 모델은 `--base-url http://127.0.0.1:11434 --model <모델명>`(Ollama) 또는 vLLM 주소를 넣습니다. 외부 주소를 넣으면 종료코드 3으로 거부합니다.
+
+### 온프레미스 로컬 모델 (승인·전송 0회)
+
+모델을 폐쇄망 안에 두면 데이터가 경계를 넘지 않아 토큰화·망연계·결재가 매번 필요 없습니다. `soa model-check`로 연결과 로컬 호스트를 점검하고, `soa excel --mode codegen`은 스키마만 모델에 보내 변환 코드를 받고 실제 행은 로컬에서만 돌린 뒤 재사용 레시피를 남깁니다.
+
+```bash
+soa model-check --base-url http://127.0.0.1:11434 --model qwen3:8b   # 응답·호스트 점검
+soa excel 원장.xlsx 결과.xlsx --sheet 원장 --mode codegen \
+    --instruction '지점별 잔액 합계' --model qwen3:8b                 # 코드 생성 + 레시피 저장
+soa recipe-run 결과.recipe.json 다음달.xlsx 다음결과.xlsx --sheet 원장  # 다음부터 모델 호출 없이
+```
+
+준비는 `./demo/setup_onprem.sh`(ollama 설치·로컬 바인딩·외부망 차단·모델 등록·연결 점검), 모델 선택과 한계는 [ONPREM_FRONTIER.md](../../docs/ONPREM_FRONTIER.md)에 있습니다.
 
 ## 프런티어 모델 안전 사용
 

@@ -5,6 +5,7 @@
 - 근거 원자료: [한국 규제·위협·국내 선택지 조사](research/2026-12/korea_ax_security.md), [폐쇄망 AI 스택·반입 절차 조사](research/2026-12/airgap_ai_stack.md)
 - 프런티어 모델을 모든 등급에서 쓰는 방법: [FRONTIER_MODEL_SECURE_USE.md](FRONTIER_MODEL_SECURE_USE.md)
 - 실제 프런티어 모델(claude-opus-5-5) 시연 기록: [FRONTIER_DEMO.md](FRONTIER_DEMO.md). 기밀 계약서·고객원장을 처리했고 전송본 원문은 0건이었습니다.
+- 폐쇄망에서 승인·전송 0회로 쓰는 방법(온프레미스 로컬 모델): [ONPREM_FRONTIER.md](ONPREM_FRONTIER.md)
 - 폐쇄망 업무 PC에서 프런티어 결과를 받는 방법(망연계 왕복 패키지·승인 레시피): [AIRGAP_FRONTIER.md](AIRGAP_FRONTIER.md)
 - 바로 실행하는 코드: [examples/secure-office-ax](../examples/secure-office-ax/README.md) (PII 가역 마스킹, 엑셀 숨은 지시 검사, 로컬 모델 반출 차단, 인용 대조, 해시 체인 감사 로그)
 - 규제 내용 대부분은 언론·법률매체 2차 출처로 확인했습니다. 도입 결정 전 금융위·국정원·개인정보위 원문을 다시 확인하세요. 이 문서는 법률 자문이 아닙니다.

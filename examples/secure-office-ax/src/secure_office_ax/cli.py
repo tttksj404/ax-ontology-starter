@@ -10,6 +10,7 @@ from collections.abc import Callable
 from dataclasses import asdict
 from pathlib import Path
 from typing import TextIO
+from urllib.parse import urlparse
 
 from .audit import AuditLog
 from .codegen import (
@@ -80,14 +81,34 @@ def cmd_scan(args: argparse.Namespace) -> int:
 
 
 def cmd_excel(args: argparse.Namespace) -> int:
+    audit = AuditLog(args.audit)
+    if args.mode == "codegen":
+        # 온프레미스: 스키마만 로컬 모델에 보내 변환 코드를 받고, 실제 행은 로컬에서만 돌린 뒤
+        # 재사용 레시피를 남긴다. 데이터는 이 PC 밖으로 나가지 않는다.
+        model = (
+            DryRunCodeModel(first_str_column(describe_sheet(args.input, args.sheet)))
+            if args.dry_run
+            else LocalLLM(args.base_url, args.model)  # 비로컬 호스트면 여기서 바로 차단된다
+        )
+        rep = apply_codegen_to_workbook(args.input, args.output, args.sheet, args.instruction, model, audit)
+        print(f"입력 {rep.rows_in}행 -> 출력 {rep.rows_out}행, 코드 sha256 {rep.code_sha256[:16]}…")
+        print(f"변환 코드 저장: {rep.code_path}")
+        print(
+            f"재사용 레시피: {Path(args.output).with_suffix('.recipe.json')} "
+            "(soa recipe-run으로 모델 호출 없이 반복 실행)"
+        )
+        return 0
+    cols = [c.strip() for c in (args.cols or "").split(",") if c.strip()]
+    if not cols:
+        raise ValueError("--mode rows에는 --cols가 필요하다")
     model = _model(args)  # 허용되지 않은 호스트면 여기서 바로 차단된다
-    vault, audit = _vault(args.vault), AuditLog(args.audit)
+    vault = _vault(args.vault)
     try:
         report = process_workbook(
             args.input,
             args.output,
             args.sheet,
-            [c.strip() for c in args.cols.split(",") if c.strip()],
+            cols,
             args.instruction,
             model,
             vault,
@@ -98,6 +119,17 @@ def cmd_excel(args: argparse.Namespace) -> int:
         vault.save(args.vault)
     _print_findings(report.findings)
     print(f"처리 행 {report.rows}건, 가린 개인정보 {report.masked_counts} -> {args.output}")
+    return 0
+
+
+def cmd_model_check(args: argparse.Namespace) -> int:
+    """온프레미스: 로컬 모델 엔드포인트가 응답하는지, 호스트가 로컬인지 확인한다."""
+    llm = LocalLLM(args.base_url, args.model)  # 비로컬 호스트면 EgressBlocked
+    reply = llm.chat("너는 한국어로 한 문장만 답한다.", "확인용: 숫자 2 더하기 3의 값만 써라.")
+    host = urlparse(llm.base_url).hostname
+    print(f"로컬 모델 응답 OK · 엔드포인트 {llm.base_url} (호스트 {host}) · 모델 {llm.model}")
+    print(f"응답 미리보기: {reply[:80]}")
+    print("이 호출은 로컬 구간에서만 이뤄진다(인터넷·망연계·승인·외부 전송 없음).")
     return 0
 
 
@@ -386,15 +418,26 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("file")
     sp.set_defaults(func=cmd_scan)
 
-    sp = sub.add_parser("excel", help="엑셀 열을 로컬 모델로 처리")
+    sp = sub.add_parser("excel", help="엑셀을 온프레미스 로컬 모델로 처리(행 단위 또는 코드 생성)")
     sp.add_argument("input")
     sp.add_argument("output")
     sp.add_argument("--sheet", required=True)
-    sp.add_argument("--cols", required=True, help="처리할 헤더 이름(쉼표 구분)")
+    sp.add_argument(
+        "--mode",
+        choices=["rows", "codegen"],
+        default="rows",
+        help="rows: 열 값을 모델로 처리 / codegen: 스키마로 변환 코드를 받아 로컬 실행+레시피 저장",
+    )
+    sp.add_argument("--cols", help="--mode rows에서 처리할 헤더 이름(쉼표 구분)")
     sp.add_argument("--instruction", required=True)
     sp.add_argument("--allow-risky", action="store_true", help="high 위험이 있어도 진행")
     llm_opts(sp)
     sp.set_defaults(func=cmd_excel)
+
+    sp = sub.add_parser("model-check", help="온프레미스 로컬 모델 연결·호스트 점검")
+    sp.add_argument("--base-url", default="http://127.0.0.1:11434")
+    sp.add_argument("--model", default="qwen3:8b")
+    sp.set_defaults(func=cmd_model_check)
 
     sp = sub.add_parser("legal", help="계약서를 체크리스트로 점검")
     sp.add_argument("contract")

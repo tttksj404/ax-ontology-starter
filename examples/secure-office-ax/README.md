@@ -18,7 +18,7 @@
 ```bash
 python -m venv .venv && . .venv/bin/activate
 pip install -e '.[dev]'
-pytest -q                                   # 98개 테스트, 모델·네트워크 불필요
+pytest -q                                   # 113개 테스트, 모델·네트워크 불필요
 python samples/make_samples.py              # 합성 샘플(정상/악성 엑셀) 생성
 
 soa scan samples/inquiries_malicious.xlsx   # 숨은 지시 탐지, high면 종료코드 2
@@ -43,6 +43,17 @@ soa recipe-run 결과.recipe.json 다음달.xlsx 다음결과.xlsx --sheet 원�
 ```
 
 준비는 `./demo/setup_onprem.sh`(ollama 설치·로컬 바인딩·외부망 차단·모델 등록·연결 점검), 모델 선택과 한계는 [ONPREM_FRONTIER.md](../../docs/ONPREM_FRONTIER.md)에 있습니다.
+
+### 계약 검토 플레이북 (프런티어 기준 + 사내 모델 적용)
+
+인터넷 구간에서 `soa playbook-build`가 체크리스트 항목만 프런티어에 보내 항목별 판단 기준과 지어낸 판정 예시를 받습니다. 결재자 검토지(`*.review.txt`)와 sha256이 함께 나옵니다. 결재한 파일을 들여오면 폐쇄망의 `soa legal --playbook ... --playbook-sha ...`가 해시·개인정보·주입 문구를 다시 검사한 뒤 사내 모델 프롬프트에 기준을 붙입니다. 검사에 걸리면 종료코드 4로 끝나고 모델을 부르지 않습니다.
+
+```bash
+soa playbook-build --checklist 체크리스트.txt --out pb.json --via-claude-cli   # [인터넷 구간] 계약서 없음
+soa legal 계약서.txt --playbook pb.json --playbook-sha <해시 앞 16자> --model qwen3:8b   # [폐쇄망]
+```
+
+실제 프런티어가 만든 예시는 `samples/contract_playbook.example.json`, 시연은 `./demo/run_playbook_demo.sh`, 실측(소형 모델의 승인 기준 일치 33% → 78%)과 한계는 [FRONTIER_PLAYBOOK.md](../../docs/FRONTIER_PLAYBOOK.md)에 있습니다.
 
 ## 프런티어 모델 안전 사용
 

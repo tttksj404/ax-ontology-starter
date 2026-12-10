@@ -14,7 +14,7 @@
 | 망연계 왕복 패키지 | 건별 | 변환된 프롬프트만 | 최고(Claude·GPT) | 사내 모델로 품질이 모자란 계약 검토 |
 | 승인 레시피 재실행 | 0회(최초 1회만) | 0회 | 최고(한 번 받은 코드) | 매달 같은 양식의 엑셀 반복 |
 
-온프레미스를 기본으로 깔고, 품질이 꼭 더 필요한 건만 망연계로 올리는 조합이 현실적입니다.
+온프레미스를 기본으로 깔고, 품질이 꼭 더 필요한 건만 망연계로 올리는 조합이 현실적입니다. 사내 모델의 판단 기준 자체를 프런티어 수준으로 끌어올리려면 [계약 검토 플레이북](FRONTIER_PLAYBOOK.md)을 붙입니다. 프런티어가 체크리스트만 보고 만든 기준을 한 번 결재해 들여오면, 소형 모델의 승인 기준 일치율이 33%에서 78%로 올랐습니다(대리 모델 실측).
 
 ## 2. 무엇이 한 번만 필요한가
 
@@ -101,6 +101,7 @@ soa recipe-run 결과.recipe.json 다음달.xlsx 다음결과.xlsx --sheet 원�
 
 ## 관련 문서
 
+- [FRONTIER_PLAYBOOK.md](FRONTIER_PLAYBOOK.md) — 프런티어가 만든 검토 기준을 한 번 반입해 사내 모델에 붙이기
 - [AIRGAP_FRONTIER.md](AIRGAP_FRONTIER.md) — 망연계 왕복으로 Claude·GPT를 건별 결재로 쓰는 법
 - [FRONTIER_MODEL_SECURE_USE.md](FRONTIER_MODEL_SECURE_USE.md) — 등급별 변환 정책과 우회 금지 원칙
 - [KOREA_SECURE_AX_PLAYBOOK.md](KOREA_SECURE_AX_PLAYBOOK.md) — 한국 기관 도입 플레이북

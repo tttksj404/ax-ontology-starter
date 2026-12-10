@@ -1,0 +1,16 @@
+# 계약 검토 플레이북 A/B (2026-12-10, 합성 계약서 3종 × 4항목 × 3회)
+# 작성: claude-opus-5-5 (체크리스트만 입력) · 적용 대리 소형 모델: claude-haiku-5-5 · 플레이북 sha256 1e0b4620fbf5f1c5…
+A 기준(opus+플레이북)=['high', 'high', 'high', 'high']  opus단독=['high', 'high', 'high', 'high']
+   haiku_base: [['high', 'high', 'high', 'medium'], ['high', 'high', 'high', 'medium'], ['high', 'high', 'high', 'medium']]  기준일치 9/12  3회동일 4/4
+   haiku_pb: [['high', 'high', 'high', 'high'], ['high', 'high', 'high', 'high'], ['high', 'high', 'high', 'high']]  기준일치 12/12  3회동일 4/4
+B 기준(opus+플레이북)=['low', 'medium', 'low', 'low']  opus단독=['medium', 'high', 'low', 'low']
+   haiku_base: [['medium', 'medium', 'medium', 'low'], ['medium', 'medium', 'medium', 'medium'], ['medium', 'high', 'medium', 'medium']]  기준일치 3/12  3회동일 2/4
+   haiku_pb: [['low', 'medium', 'medium', 'medium'], ['low', 'medium', 'low', 'medium'], ['medium', 'medium', 'medium', 'medium']]  기준일치 6/12  3회동일 2/4
+C 기준(opus+플레이북)=['low', 'low', 'low', 'low']  opus단독=['low', 'medium', 'low', 'low']
+   haiku_base: [['medium', 'medium', 'medium', 'medium'], ['medium', 'medium', 'medium', 'medium'], ['medium', 'medium', 'medium', 'medium']]  기준일치 0/12  3회동일 4/4
+   haiku_pb: [['low', 'medium', 'medium', 'low'], ['low', 'low', 'low', 'low'], ['low', 'low', 'low', 'low']]  기준일치 10/12  3회동일 2/4
+승인 기준 일치(36판정): 단독 12/36 → 플레이북 28/36
+opus 단독판정 일치(36): 단독 17/36 → 플레이북 23/36
+3회 반복 동일(12항목): 단독 10/12 → 플레이북 8/12
+opus 자체: 플레이북 유무 판정 차이 3/12
+인용 원문 불일치 실행 수: 0/18

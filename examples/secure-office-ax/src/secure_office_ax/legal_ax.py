@@ -32,9 +32,17 @@ def _norm(s: str) -> str:
 
 
 def review_contract(
-    text: str, checklist: list[str], model: ChatModel, vault: PiiVault, audit: AuditLog
+    text: str,
+    checklist: list[str],
+    model: ChatModel,
+    vault: PiiVault,
+    audit: AuditLog,
+    guides: dict[str, str] | None = None,
 ) -> list[ClauseResult]:
-    """체크리스트 항목별로 모델에 묻고, 인용(quote)이 원문에 그대로 있는지 확인한다."""
+    """체크리스트 항목별로 모델에 묻고, 인용(quote)이 원문에 그대로 있는지 확인한다.
+
+    guides가 있으면 항목별 검토 기준(승인된 플레이북)을 시스템 프롬프트에 덧붙인다.
+    """
     vault.add_terms(extract_contract_parties(text))
     masked = vault.mask(text)
     original = _norm(text)
@@ -42,7 +50,7 @@ def review_contract(
     for item in checklist:
         user = f"[점검 항목]\n{item}\n\n[계약서]\n{masked}"
         try:
-            data = model.json_chat(SYSTEM, user)
+            data = model.json_chat(SYSTEM + (guides or {}).get(item, ""), user)
         except ValueError:
             data = {"found": False, "quote": "", "risk": "unverified", "comment": "모델 응답 형식 오류"}
         found = bool(data.get("found"))
@@ -65,7 +73,7 @@ def review_contract(
             user,
             str(data),
             model=model.model,
-            meta={"found": found, "grounded": grounded, "risk": risk},
+            meta={"found": found, "grounded": grounded, "risk": risk, "playbook": item in (guides or {})},
         )
         results.append(ClauseResult(item, found, quote, risk, comment, grounded))
     return results

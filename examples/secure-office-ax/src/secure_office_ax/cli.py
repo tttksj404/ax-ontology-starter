@@ -43,6 +43,14 @@ from .frontier import (
 from .legal_ax import review_contract, verify_citations
 from .llm import ChatModel, EgressBlocked, LLMError, LocalLLM, RuleBasedLLM
 from .pii import PiiVault, find_pii
+from .playbook import (
+    DryRunPlaybookModel,
+    PlaybookError,
+    build_playbook,
+    guides_for,
+    load_playbook,
+    write_playbook,
+)
 from .pouch import (
     OutboxTransport,
     PendingExport,
@@ -133,17 +141,46 @@ def cmd_model_check(args: argparse.Namespace) -> int:
     return 0
 
 
+def _read_checklist(path: str) -> list[str]:
+    return [
+        ln.strip()
+        for ln in Path(path).read_text(encoding="utf-8").splitlines()
+        if ln.strip() and not ln.lstrip().startswith("#")
+    ]
+
+
+def _checklist_and_guides(args: argparse.Namespace) -> tuple[list[str], dict[str, str] | None]:
+    """체크리스트와, --playbook이 있으면 해시를 검사한 항목별 검토 기준."""
+    if args.playbook_sha and not args.playbook:
+        raise ValueError("--playbook-sha에는 --playbook이 필요하다")
+    pb = load_playbook(args.playbook, args.playbook_sha) if args.playbook else None
+    if args.checklist:
+        checklist = _read_checklist(args.checklist)
+    elif pb is not None:
+        checklist = [e["item"] for e in pb["items"]]
+    else:
+        raise ValueError("--checklist 또는 --playbook이 필요하다")
+    if pb is None:
+        return checklist, None
+    guides, missing = guides_for(pb, checklist)
+    print(
+        f"플레이북 적용: sha256 {pb['sha256'][:16]}… · 기준 있는 항목 {len(guides)}/{len(checklist)}",
+        file=sys.stderr,
+    )
+    if missing:
+        print(f"[알림] 플레이북에 없는 항목은 기준 없이 검토한다: {missing}", file=sys.stderr)
+    if not args.playbook_sha:
+        print("[알림] 운영에서는 결재한 해시를 --playbook-sha로 고정한다", file=sys.stderr)
+    return checklist, guides
+
+
 def cmd_legal(args: argparse.Namespace) -> int:
     model = _model(args)
     text = Path(args.contract).read_text(encoding="utf-8")
-    checklist = [
-        ln.strip()
-        for ln in Path(args.checklist).read_text(encoding="utf-8").splitlines()
-        if ln.strip() and not ln.lstrip().startswith("#")
-    ]
+    checklist, guides = _checklist_and_guides(args)
     vault, audit = _vault(args.vault), AuditLog(args.audit)
     try:
-        results = review_contract(text, checklist, model, vault, audit)
+        results = review_contract(text, checklist, model, vault, audit, guides)
     finally:
         vault.save(args.vault)
     out: dict[str, object] = {"results": [asdict(r) for r in results]}
@@ -285,11 +322,7 @@ def cmd_frontier_excel(args: argparse.Namespace) -> int:
 def cmd_frontier_legal(args: argparse.Namespace) -> int:
     route, dc = _route(args), DataClass(args.data_class)
     text = Path(args.contract).read_text(encoding="utf-8")
-    checklist = [
-        ln.strip()
-        for ln in Path(args.checklist).read_text(encoding="utf-8").splitlines()
-        if ln.strip() and not ln.lstrip().startswith("#")
-    ]
+    checklist, guides = _checklist_and_guides(args)
     vault, audit = _vault(args.vault), AuditLog(args.audit)
     transport: Callable[[str, str], str] | None = None
     mode, reply = _pouch_mode(args), None
@@ -302,7 +335,7 @@ def cmd_frontier_legal(args: argparse.Namespace) -> int:
         transport = lambda system, user: json.dumps(dry.json_chat(system, user), ensure_ascii=False)  # noqa: E731
     gateway = _frontier_gateway(args, route, vault, audit, transport)
     try:
-        results = review_contract(text, checklist, FrontierChat(gateway, dc), vault, audit)
+        results = review_contract(text, checklist, FrontierChat(gateway, dc), vault, audit, guides)
     finally:
         vault.save(args.vault)
     if mode == "export":
@@ -360,6 +393,32 @@ def cmd_pouch_answer(args: argparse.Namespace) -> int:
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(json.dumps(reply, ensure_ascii=False, indent=1), encoding="utf-8")
     print(f"응답 패키지: {out} · 요청 {len(pkg['requests'])}건 · 모델 {reply['model']}")
+    return 0
+
+
+def cmd_playbook_build(args: argparse.Namespace) -> int:
+    """인터넷 구간 전용: 체크리스트 항목만 프런티어에 보내 플레이북과 결재자 검토지를 만든다."""
+    checklist = _read_checklist(args.checklist)
+    call: Callable[[str, str], str]
+    if args.via_claude_cli:
+        call, label = ClaudeCliTransport(model=args.cli_model), args.cli_model or "claude-cli"
+    elif args.dry_run:
+        call, label = DryRunPlaybookModel(), DryRunPlaybookModel.model
+    else:
+        if not (args.routes and args.route):
+            raise ValueError("--routes와 --route, 또는 --via-claude-cli, --dry-run 중 하나가 필요하다")
+        route = _route(args)
+        call, label = route_caller(route), route.model
+    pb = build_playbook(checklist, call, label)
+    if isinstance(call, ClaudeCliTransport) and call.models_used:
+        pb["model"] = ",".join(call.models_used)[:64]
+    review = write_playbook(Path(args.out), pb)
+    print(f"플레이북: {args.out} · 항목 {len(pb['items'])}개 · 작성 모델 {pb['model']}")
+    print(f"결재자 검토지: {review}")
+    print(f"내용 sha256: {pb['sha256']}")
+    print(
+        "승인된 망연계로 반입 → 폐쇄망: soa legal 계약서.txt --playbook <파일> --playbook-sha <해시 앞 16자>"
+    )
     return 0
 
 
@@ -439,9 +498,14 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("--model", default="qwen3:8b")
     sp.set_defaults(func=cmd_model_check)
 
-    sp = sub.add_parser("legal", help="계약서를 체크리스트로 점검")
+    def playbook_opts(sp: argparse.ArgumentParser) -> None:
+        sp.add_argument("--playbook", help="반입·승인된 검토 플레이북(soa playbook-build로 작성)")
+        sp.add_argument("--playbook-sha", help="결재한 플레이북 sha256(앞부분 일치 확인)")
+
+    sp = sub.add_parser("legal", help="계약서를 체크리스트로 점검(온프레미스 모델)")
     sp.add_argument("contract")
-    sp.add_argument("--checklist", required=True)
+    sp.add_argument("--checklist", help="점검 항목 txt(생략하면 플레이북 항목 사용)")
+    playbook_opts(sp)
     sp.add_argument("--corpus", help="법령·판례 원문 txt 폴더(인용 검증용)")
     llm_opts(sp)
     sp.set_defaults(func=cmd_legal)
@@ -486,7 +550,8 @@ def build_parser() -> argparse.ArgumentParser:
 
     sp = sub.add_parser("frontier-legal", help="프런티어 모델로 계약서 점검(등급별 변환)")
     sp.add_argument("contract")
-    sp.add_argument("--checklist", required=True)
+    sp.add_argument("--checklist", help="점검 항목 txt(생략하면 플레이북 항목 사용)")
+    playbook_opts(sp)
     sp.add_argument("--corpus", help="법령·판례 원문 txt 폴더(인용 검증용)")
     frontier_opts(sp)
     sp.set_defaults(func=cmd_frontier_legal)
@@ -500,6 +565,18 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("--cli-model")
     sp.add_argument("--dry-run", action="store_true")
     sp.set_defaults(func=cmd_pouch_answer)
+
+    sp = sub.add_parser(
+        "playbook-build", help="[인터넷 구간] 체크리스트만 보내 계약 검토 플레이북을 만든다(계약서 없음)"
+    )
+    sp.add_argument("--checklist", required=True)
+    sp.add_argument("--out", required=True)
+    sp.add_argument("--routes")
+    sp.add_argument("--route")
+    sp.add_argument("--via-claude-cli", action="store_true")
+    sp.add_argument("--cli-model")
+    sp.add_argument("--dry-run", action="store_true")
+    sp.set_defaults(func=cmd_playbook_build)
 
     sp = sub.add_parser("recipe-run", help="승인된 변환 레시피를 모델 호출 없이 새 엑셀에 적용")
     sp.add_argument("recipe")
@@ -535,7 +612,15 @@ def main(argv: list[str] | None = None) -> int:
         print(f"[중단] {e}", file=sys.stderr)
         _print_findings(e.findings, file=sys.stderr)
         return 2
-    except (ResidualPII, InjectionSuspected, LeakDetected, UnsafeCode, PouchError, RecipeMismatch) as e:
+    except (
+        ResidualPII,
+        InjectionSuspected,
+        LeakDetected,
+        UnsafeCode,
+        PouchError,
+        RecipeMismatch,
+        PlaybookError,
+    ) as e:
         print(f"[차단] {e}", file=sys.stderr)
         return 4
     except MissingKey as e:

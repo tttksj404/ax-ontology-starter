@@ -27,6 +27,7 @@ sequenceDiagram
 | [온프레미스 로컬 모델](ONPREM_FRONTIER.md)(오픈 모델을 vLLM·Ollama로 사내 GPU에, 또는 에어갭 Gemini) | 중간~높음 | 없음 | 대화형·대량 처리, 매번 승인이 싫을 때. `soa model-check`로 점검, `soa excel`·`soa legal`의 `--base-url`을 사내 주소로 |
 | **망연계 왕복 패키지** (`--pouch`, `soa pouch-answer`) | 최고 | 변환된 프롬프트만, 건별 결재 | 사내 모델로 품질이 모자란 계약 검토, 복잡한 엑셀 변환 코드 작성 |
 | **승인 레시피 재실행** (`soa recipe-run`) | 최고(한 번 받은 코드) | 없음 | 매달 같은 양식의 엑셀 작업. 코드 한 번 결재 → 이후 무반출 |
+| **계약 검토 플레이북** (`soa playbook-build`, `--playbook`) | 기준은 프런티어, 적용은 사내 모델 | 체크리스트만, 버전당 1회 결재 | 계약서마다 결재하기 어려운 대량 검토. [FRONTIER_PLAYBOOK.md](FRONTIER_PLAYBOOK.md) |
 
 ## 2. 실행 순서
 

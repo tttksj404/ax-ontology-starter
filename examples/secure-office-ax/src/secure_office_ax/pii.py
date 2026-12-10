@@ -8,7 +8,7 @@ from __future__ import annotations
 import json
 import os
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -122,7 +122,7 @@ def find_pii(text: str) -> list[PiiHit]:
     return hits
 
 
-_TOKEN = re.compile(r"⟦[A-Z_]+_\d+⟧")
+_TOKEN = re.compile(r"⟦([A-Z_]+_\d+)(?:[≈=][^⟦⟧]*)?⟧")
 
 
 class PiiVault:
@@ -132,6 +132,7 @@ class PiiVault:
         self._token_of: dict[tuple[str, str], str] = {}
         self._value_of: dict[str, str] = {}
         self._counter: dict[str, int] = {}
+        self._terms: dict[str, str] = {}
 
     def _token(self, kind: str, value: str) -> str:
         tok = self._token_of.get((kind, value))
@@ -143,7 +144,24 @@ class PiiVault:
             self._value_of[tok] = value
         return tok
 
+    def add_terms(self, terms: Iterable[str], kind: str = "NAME") -> None:
+        """이름·회사명처럼 정규식으로 못 잡는 용어를 항상 토큰화하도록 등록한다."""
+        for raw in terms:
+            term = raw.strip()
+            if term:
+                self._terms[term] = kind
+                self._token(kind, term)
+
+    def _mask_terms(self, text: str) -> str:
+        """등록 용어를 긴 것부터 정확히 일치하는 부분 문자열로 토큰으로 바꾼다."""
+        if not self._terms:
+            return text
+        ordered = sorted(self._terms, key=len, reverse=True)
+        rx = re.compile("|".join(re.escape(t) for t in ordered))
+        return rx.sub(lambda m: self._token(self._terms[m.group(0)], m.group(0)), text)
+
     def mask_hits(self, text: str) -> tuple[str, list[PiiHit]]:
+        text = self._mask_terms(text)
         out: list[str] = []
         pos = 0
         hits = find_pii(text)
@@ -158,7 +176,20 @@ class PiiVault:
         return self.mask_hits(text)[0]
 
     def unmask(self, text: str) -> str:
-        return _TOKEN.sub(lambda m: self._value_of.get(m.group(0), m.group(0)), text)
+        # 힌트(≈…, =…)가 붙었거나 모델이 힌트를 떼어도 기본 토큰 번호로 원문을 복원한다.
+        return _TOKEN.sub(lambda m: self._value_of.get(f"⟦{m.group(1)}⟧", m.group(0)), text)
+
+    def token(self, kind: str, value: str) -> str:
+        """kind·value에 대한 안정적인 토큰을 돌려준다(없으면 새로 만든다)."""
+        return self._token(kind, value)
+
+    def hint_token(self, kind: str, value: str, hint: str, sep: str = "≈") -> str:
+        """복원 가능한 토큰에 거친 힌트를 붙인다(예: ⟦AMT_1≈백만원대⟧). 복원은 기본 토큰 번호로 한다."""
+        return self._token(kind, value)[:-1] + sep + hint + "⟧"
+
+    def known_terms(self) -> list[str]:
+        """add_terms로 등록한 용어(원문)."""
+        return list(self._terms)
 
     def save(self, path: str | os.PathLike[str]) -> None:
         p = Path(path)
@@ -178,3 +209,23 @@ class PiiVault:
             vault._token_of[(kind, value)] = tok
             vault._counter[kind] = max(vault._counter.get(kind, 0), int(num))
         return vault
+
+
+_CORP = r"(?:주식회사|\(주\)|㈜)"
+_PARTY = re.compile(
+    rf"(?P<name>{_CORP}\s?[가-힣A-Za-z0-9&]+"
+    rf"|[가-힣A-Za-z0-9&]+\s?{_CORP}"
+    r"|(?<![가-힣])[가-힣]{2,10}"
+    r"|[A-Z][\w&.\-]*(?:\s[A-Z][\w&.\-]*){0,3})"
+    r"\s*\(\s*(?:이하\s*[\"'“‘「]?|[\"'“‘「])[^()]{1,20}\)"
+)
+
+
+def extract_contract_parties(text: str) -> list[str]:
+    """`주식회사 가나다(이하 "갑"이라 한다)` 같은 정의 조항에서 당사자명을 뽑는다."""
+    names: list[str] = []
+    for m in _PARTY.finditer(text):
+        name = m.group("name").strip()
+        if name not in names:
+            names.append(name)
+    return names

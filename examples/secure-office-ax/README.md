@@ -31,6 +31,33 @@ soa egress-check                            # 폐쇄망이면 PASS, 외부 접�
 
 `--dry-run`은 규칙 기반 가짜 모델을 씁니다. 실제 사내 모델은 `--base-url http://127.0.0.1:11434 --model <모델명>`(Ollama) 또는 vLLM 주소를 넣습니다. 외부 주소를 넣으면 종료코드 3으로 거부합니다.
 
+## 프런티어 모델 안전 사용
+
+Claude·GPT·Gemini 같은 클라우드 모델을 OpenAI 호환 HTTPS 엔드포인트(Azure OpenAI v1, Vertex 호환, Anthropic 호환, 사내 LiteLLM 게이트웨이)로 씁니다. 데이터 등급(`public|internal|sensitive|secret`)이 높아도 거부하지 않고 더 강하게 변환해서 보냅니다. API 키는 환경변수 이름만 경로 파일에 적고, 값은 호출 시점에만 읽습니다(로그·감사 파일·예외에 남지 않음).
+
+| 등급 | 텍스트(계약서 등) | 엑셀 |
+|---|---|---|
+| public, internal | MASK(개인정보·당사자명 토큰화) | `--mode codegen`(기본) 또는 `rows` |
+| sensitive | GENERALIZE(무보존 `zdr` 경로) / ABSTRACT(그 외) | SCHEMA_ONLY |
+| secret | ABSTRACT | SCHEMA_ONLY |
+
+- GENERALIZE: MASK + 당사자명 + 금액(`⟦AMT_1≈백만원대⟧`)·날짜(`⟦DATE_1=기준일+0일⟧`)·긴 숫자. 힌트로 크기·선후는 추론하게 하고 원문은 복원 가능한 금고에만 둡니다.
+- ABSTRACT: GENERALIZE + 도로명주소·사건번호·따옴표 고유명·이메일 도메인.
+- 변환 뒤 잔여 검사(PII·당사자명·금액·날짜 등)에 걸리면 자동으로 한 단계 위로 올려 다시 변환하고, ABSTRACT에서도 실패하면 전송 없이 종료코드 4로 끝납니다.
+- 엑셀 SCHEMA_ONLY: 열 이름·타입·형식 패턴·가짜 예시 행만 보내 `transform(rows)` 코드를 받고, 검증한 코드를 빈 환경의 별도 프로세스에서 실제 행에 돌립니다. 결과는 새 시트 `AI_변환결과`, 코드는 `<출력>.transform.py`로 저장합니다. 프롬프트에 실제 셀 값이 섞이면 전송 전에 중단합니다.
+
+```bash
+soa route-check --routes samples/frontier_routes.example.json          # 경로·등급별 변환 수준 표
+soa frontier-excel samples/inquiries.xlsx out/r.xlsx --sheet 문의 --instruction "문의 길이 추가" \
+    --routes samples/frontier_routes.example.json --route bedrock-seoul --class secret --dry-run
+soa frontier-legal samples/contract_sample.txt --checklist samples/checklist.txt \
+    --routes samples/frontier_routes.example.json --route claude-global --class secret --dry-run
+```
+
+`--terms 이름목록.txt`는 문맥상 당사자 정의가 없는 사람·회사·프로젝트 이름을 항상 토큰으로 바꿉니다(정규식이 못 잡는 이름 보완). `--dump-sent 전송내용.txt`는 변환 후 실제로 프런티어에 보낸 내용을 파일로 남겨 보안 담당자가 검토할 수 있게 합니다.
+
+`--dry-run`은 네트워크와 API 키 없이 가짜 모델로 같은 변환·검사·감사 파이프라인을 돌립니다. 실제 호출 전에 `export ANTHROPIC_API_KEY=...`처럼 경로 파일의 `api_key_env` 변수를 설정합니다.
+
 ## 종료 코드
 
 | 코드 | 의미 |
@@ -39,10 +66,13 @@ soa egress-check                            # 폐쇄망이면 PASS, 외부 접�
 | 1 | egress-check FAIL, 감사 로그 변조 |
 | 2 | 위험한 통합 문서(high) |
 | 3 | 허용되지 않은 모델 호스트 |
+| 4 | 프런티어: 잔여 민감정보(ABSTRACT 후), 주입 의심(MASK), 값 유출 감지, 안전하지 않은 생성 코드 |
+| 5 | 프런티어: API 키 환경변수 없음 |
 
 ## 2026-12-10 검증 기록
 
-- `pytest -q`: 48 passed (Python 3.14, openpyxl 3.1)
+- `pytest -q`: 84 passed (Python 3.14, openpyxl 3.1), ruff check·format 통과
+- 프런티어 경로 스모크(`--dry-run --dump-sent`): 기밀 계약서 전송본에 당사자명·금액·날짜·계좌·전화·이메일·주소 원문 0건, 기밀 엑셀 전송본에 실제 셀 값 0건(열 이름·형식 패턴·가짜 행만)
 - 새 가상환경에 `pip install -e '.[dev]'` 후 `soa` 명령 6개 실행: 정상 파일 scan 0, 악성 파일 scan·excel 2(출력 파일 미생성), 외부 base-url 3(출력 파일 미생성), 감사 로그 한 줄 변조 시 1, 인터넷 연결된 PC의 egress-check 1
 
 ## 한계

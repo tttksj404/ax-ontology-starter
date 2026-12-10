@@ -7,6 +7,7 @@ import os
 import re
 import urllib.error
 import urllib.request
+from collections.abc import Callable
 from typing import Any, Protocol
 from urllib.parse import urlparse
 
@@ -54,6 +55,62 @@ def parse_json_object(text: str) -> dict[str, Any]:
     raise ValueError("JSON 객체로 해석할 수 없는 응답이다")
 
 
+def _post_chat(
+    url: str,
+    model: str,
+    system: str,
+    user: str,
+    headers: dict[str, str],
+    timeout: float,
+    temperature: float = 0.0,
+) -> str:
+    """OpenAI 호환 chat/completions POST. 프록시·리다이렉트를 쓰지 않는다. 호출자가 호스트를 먼저 검사한다."""
+    body = json.dumps(
+        {
+            "model": model,
+            "temperature": temperature,
+            "stream": False,
+            "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}],
+        }
+    ).encode()
+    # 스킴·호스트는 호출자가 http/https와 허용 호스트로 이미 제한했다.
+    req = urllib.request.Request(  # noqa: S310
+        url,
+        data=body,
+        headers={"Content-Type": "application/json", **headers},
+        method="POST",
+    )
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), _NoRedirect)
+    try:
+        with opener.open(req, timeout=timeout) as resp:
+            data = json.load(resp)
+        content = data["choices"][0]["message"]["content"]
+    except (
+        urllib.error.URLError,
+        TimeoutError,
+        OSError,
+        ValueError,
+        KeyError,
+        IndexError,
+        TypeError,
+    ) as e:
+        raise LLMError(f"모델 서버 호출 실패: {type(e).__name__}") from e
+    return _THINK.sub("", str(content)).strip()
+
+
+def json_chat_via(
+    chat: Callable[[str, str, float], str], system: str, user: str, temperature: float = 0.0
+) -> dict[str, Any]:
+    """chat 함수를 JSON 객체 응답으로 감싼다. 형식이 틀리면 한 번 다시 묻는다."""
+    suffix = "\n\n반드시 JSON 객체 하나만 출력한다. 설명과 코드펜스는 쓰지 않는다."
+    reply = chat(system + suffix, user, temperature)
+    try:
+        return parse_json_object(reply)
+    except ValueError:
+        retry = system + suffix + "\n직전 응답이 올바른 JSON이 아니었다. 다시 JSON 객체만 출력하라."
+        return parse_json_object(chat(retry, user, temperature))
+
+
 class LocalLLM:
     """OpenAI 호환 /v1/chat/completions 클라이언트(urllib). 허용 호스트만 접속한다."""
 
@@ -86,46 +143,11 @@ class LocalLLM:
 
     def chat(self, system: str, user: str, temperature: float = 0.0) -> str:
         self._check_egress()
-        body = json.dumps(
-            {
-                "model": self.model,
-                "temperature": temperature,
-                "stream": False,
-                "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}],
-            }
-        ).encode()
-        # 스킴·호스트는 _check_egress에서 http/https와 허용 호스트로 이미 제한했다.
-        req = urllib.request.Request(  # noqa: S310
-            f"{self.base_url}/v1/chat/completions",
-            data=body,
-            headers={"Content-Type": "application/json"},
-            method="POST",
-        )
-        opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), _NoRedirect)
-        try:
-            with opener.open(req, timeout=self.timeout) as resp:
-                data = json.load(resp)
-            content = data["choices"][0]["message"]["content"]
-        except (
-            urllib.error.URLError,
-            TimeoutError,
-            OSError,
-            ValueError,
-            KeyError,
-            IndexError,
-            TypeError,
-        ) as e:
-            raise LLMError(f"모델 서버 호출 실패: {type(e).__name__}") from e
-        return _THINK.sub("", str(content)).strip()
+        url = f"{self.base_url}/v1/chat/completions"
+        return _post_chat(url, self.model, system, user, {}, self.timeout, temperature)
 
     def json_chat(self, system: str, user: str, temperature: float = 0.0) -> dict[str, Any]:
-        suffix = "\n\n반드시 JSON 객체 하나만 출력한다. 설명과 코드펜스는 쓰지 않는다."
-        reply = self.chat(system + suffix, user, temperature)
-        try:
-            return parse_json_object(reply)
-        except ValueError:
-            retry = system + suffix + "\n직전 응답이 올바른 JSON이 아니었다. 다시 JSON 객체만 출력하라."
-            return parse_json_object(self.chat(retry, user, temperature))
+        return json_chat_via(self.chat, system, user, temperature)
 
 
 _CATEGORIES = (

@@ -90,9 +90,15 @@ def _same_color(font_color: Any, fill: Any) -> bool:
     )
 
 
-def _has_phrase(text: str) -> str | None:
+def find_injection_phrases(text: str) -> list[str]:
+    """텍스트에 든 프롬프트 주입 의심 문구를 모두 돌려준다."""
     low = text.lower()
-    return next((p for p in INJECTION_PHRASES if p in low), None)
+    return [p for p in INJECTION_PHRASES if p in low]
+
+
+def _has_phrase(text: str) -> str | None:
+    found = find_injection_phrases(text)
+    return found[0] if found else None
 
 
 def scan_workbook(path: str | os.PathLike[str]) -> list[Finding]:

@@ -1,0 +1,42 @@
+[
+  {
+    "_comment": "AWS Bedrock 서울 리전 in-region(Claude Opus 5). retention 모드 none, PrivateLink, SCP로 global 프로파일 차단. 사내 LiteLLM 게이트웨이가 Bedrock을 OpenAI 호환으로 노출한다고 가정. 2026-12 기준 서울 in-region은 Opus 5·Sonnet 5.",
+    "name": "bedrock-seoul",
+    "base_url": "https://llm-gw.internal.example/v1",
+    "model": "claude-opus-5-seoul",
+    "api_key_env": "FRONTIER_KEY_BEDROCK_SEOUL",
+    "zdr": true,
+    "private_network": true,
+    "region": "ap-northeast-2"
+  },
+  {
+    "_comment": "최신 Claude(Opus 5.5 등) global 프로파일. 전 세계 리전 처리 가능, 일부 모델은 보존 필수라 zdr=false. 민감·기밀은 ABSTRACT로 자동 변환된다.",
+    "name": "claude-global",
+    "base_url": "https://llm-gw.internal.example/v1",
+    "model": "claude-opus-5-5-global",
+    "api_key_env": "FRONTIER_KEY_CLAUDE_GLOBAL",
+    "zdr": false,
+    "private_network": true,
+    "region": "global"
+  },
+  {
+    "_comment": "Azure Foundry Korea Central Regional Provisioned(GPT-5.4). Modified Abuse Monitoring 승인(ContentLogging=false 확인) 시 zdr을 true로 바꾼다. <resource>를 실제 이름으로.",
+    "name": "azure-koreacentral",
+    "base_url": "https://<resource>.openai.azure.com/openai/v1",
+    "model": "gpt-5.4",
+    "api_key_env": "AZURE_OPENAI_API_KEY",
+    "zdr": false,
+    "private_network": true,
+    "region": "koreacentral"
+  },
+  {
+    "_comment": "Anthropic 직접 API(OpenAI 호환 엔드포인트). ZDR 계약 체결 시에만 zdr=true. inference_geo는 us/global만 지원.",
+    "name": "anthropic-direct",
+    "base_url": "https://api.anthropic.com/v1",
+    "model": "claude-opus-5-5",
+    "api_key_env": "ANTHROPIC_API_KEY",
+    "zdr": false,
+    "private_network": false,
+    "region": "us"
+  }
+]

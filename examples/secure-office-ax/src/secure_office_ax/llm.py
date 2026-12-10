@@ -98,6 +98,9 @@ def _post_chat(
     return _THINK.sub("", str(content)).strip()
 
 
+JSON_RETRY_NOTE = "\n직전 응답이 올바른 JSON이 아니었다. 다시 JSON 객체만 출력하라."
+
+
 def json_chat_via(
     chat: Callable[[str, str, float], str], system: str, user: str, temperature: float = 0.0
 ) -> dict[str, Any]:
@@ -107,7 +110,7 @@ def json_chat_via(
     try:
         return parse_json_object(reply)
     except ValueError:
-        retry = system + suffix + "\n직전 응답이 올바른 JSON이 아니었다. 다시 JSON 객체만 출력하라."
+        retry = system + suffix + JSON_RETRY_NOTE
         return parse_json_object(chat(retry, user, temperature))
 
 

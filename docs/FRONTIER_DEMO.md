@@ -72,6 +72,7 @@ flowchart LR
 ```python
 def transform(rows: list[dict]) -> list[dict]:
     from collections import OrderedDict
+
     agg = OrderedDict()
     for row in rows:
         days = row.get("연체일수")

@@ -15,11 +15,13 @@ from .audit import AuditLog
 from .codegen import (
     DryRunCodeModel,
     LeakDetected,
+    RecipeMismatch,
     TransformError,
     UnsafeCode,
     apply_codegen_to_workbook,
     describe_sheet,
     first_str_column,
+    run_recipe,
 )
 from .excel_ax import UnsafeWorkbook, process_workbook
 from .frontier import (
@@ -34,11 +36,21 @@ from .frontier import (
     TransformLevel,
     choose_level,
     load_routes,
+    route_caller,
     workbook_level,
 )
 from .legal_ax import review_contract, verify_citations
 from .llm import ChatModel, EgressBlocked, LLMError, LocalLLM, RuleBasedLLM
-from .pii import PiiVault
+from .pii import PiiVault, find_pii
+from .pouch import (
+    OutboxTransport,
+    PendingExport,
+    PouchError,
+    answer_request,
+    load_reply,
+    mark_done,
+    write_request,
+)
 from .xlsx_guard import Finding, scan_workbook
 
 EGRESS_TARGETS = (("1.1.1.1", 443), ("8.8.8.8", 53), ("api.openai.com", 443))
@@ -152,12 +164,37 @@ def _frontier_gateway(
     return FrontierGateway(route, vault, audit, transport=transport, sent_hook=hook)
 
 
+def _pouch_mode(args: argparse.Namespace) -> str:
+    if getattr(args, "pouch_reply", None):
+        if not args.pouch:
+            raise ValueError("--pouch-reply에는 반출 때 쓴 --pouch 폴더(장부)가 필요하다")
+        return "import"
+    return "export" if getattr(args, "pouch", None) else ""
+
+
+def _pouch_meta(args: argparse.Namespace, route: FrontierRoute, level: TransformLevel, task: str) -> dict:
+    return {
+        "task": task,
+        "data_class": args.data_class,
+        "level": str(level),
+        "route": route.name,
+        "route_model": route.model,
+    }
+
+
 def cmd_frontier_excel(args: argparse.Namespace) -> int:
     route, dc = _route(args), DataClass(args.data_class)
     level = workbook_level(dc, args.mode)
     vault, audit = _vault(args.vault), AuditLog(args.audit)
-    transport = None
-    if args.dry_run:
+    transport: Callable[[str, str], str] | None = None
+    mode, reply = _pouch_mode(args), None
+    if mode and level != TransformLevel.SCHEMA_ONLY:
+        raise ValueError("망연계 반출은 코드 생성(SCHEMA_ONLY) 모드만 지원한다. --mode codegen을 쓴다.")
+    if mode == "export":
+        transport = OutboxTransport()
+    elif mode == "import":
+        transport, reply = load_reply(Path(args.pouch), Path(args.pouch_reply))
+    elif args.dry_run:
         schema = describe_sheet(args.input, args.sheet)
         dry = (
             DryRunCodeModel(first_str_column(schema))
@@ -169,12 +206,36 @@ def cmd_frontier_excel(args: argparse.Namespace) -> int:
     model = FrontierChat(gateway, dc, level if level == TransformLevel.SCHEMA_ONLY else None)
     try:
         if level == TransformLevel.SCHEMA_ONLY:
-            rep = apply_codegen_to_workbook(
-                args.input, args.output, args.sheet, args.instruction, model, audit
-            )
+            try:
+                rep = apply_codegen_to_workbook(
+                    args.input, args.output, args.sheet, args.instruction, model, audit
+                )
+            except PendingExport:
+                if not isinstance(transport, OutboxTransport):
+                    raise
+                pkg = write_request(
+                    Path(args.pouch),
+                    transport.requests,
+                    _pouch_meta(args, route, level, "excel-codegen"),
+                    "code",
+                )
+                print(f"반출 패키지: {pkg}")
+                print(f"승인자 검토지: {pkg.with_suffix('.review.txt')}")
+                print(
+                    "승인된 망연계로 반출 → 인터넷 구간에서 soa pouch-answer → "
+                    "응답 파일 반입 후 --pouch-reply로 재실행"
+                )
+                return 0
+            if reply is not None:
+                mark_done(Path(args.pouch), reply["request_id"], str(reply.get("model")))
+                print(f"반입 응답 사용: 요청 {reply['request_id'][:12]} · 응답 모델 {reply.get('model')}")
             print(f"입력 {rep.rows_in}행 -> 출력 {rep.rows_out}행, 코드 sha256 {rep.code_sha256[:16]}…")
             print(f"프롬프트에 실제 값 포함: {rep.prompt_contained_real_values}")
             print(f"변환 코드 저장: {rep.code_path}")
+            print(
+                f"재사용 레시피: {Path(args.output).with_suffix('.recipe.json')} "
+                "(soa recipe-run으로 오프라인 반복 실행)"
+            )
         else:
             cols = [c.strip() for c in (args.cols or "").split(",") if c.strip()]
             if not cols:
@@ -198,8 +259,13 @@ def cmd_frontier_legal(args: argparse.Namespace) -> int:
         if ln.strip() and not ln.lstrip().startswith("#")
     ]
     vault, audit = _vault(args.vault), AuditLog(args.audit)
-    transport = None
-    if args.dry_run:
+    transport: Callable[[str, str], str] | None = None
+    mode, reply = _pouch_mode(args), None
+    if mode == "export":
+        transport = OutboxTransport(stub=_PENDING_STUB)
+    elif mode == "import":
+        transport, reply = load_reply(Path(args.pouch), Path(args.pouch_reply))
+    elif args.dry_run:
         dry = RuleBasedLLM()
         transport = lambda system, user: json.dumps(dry.json_chat(system, user), ensure_ascii=False)  # noqa: E731
     gateway = _frontier_gateway(args, route, vault, audit, transport)
@@ -207,6 +273,18 @@ def cmd_frontier_legal(args: argparse.Namespace) -> int:
         results = review_contract(text, checklist, FrontierChat(gateway, dc), vault, audit)
     finally:
         vault.save(args.vault)
+    if mode == "export":
+        if not isinstance(transport, OutboxTransport):
+            raise TypeError("반출 모드 transport가 아니다")
+        level = gateway.last_level or choose_level(dc, route)
+        pkg = write_request(
+            Path(args.pouch), transport.requests, _pouch_meta(args, route, level, "legal"), "json"
+        )
+        print(f"반출 패키지: {pkg}", file=sys.stderr)
+        print(f"승인자 검토지: {pkg.with_suffix('.review.txt')}", file=sys.stderr)
+        return 0
+    if reply is not None:
+        mark_done(Path(args.pouch), reply["request_id"], str(reply.get("model")))
     out: dict[str, object] = {"results": [asdict(r) for r in results]}
     if args.corpus:
         corpus = [p.read_text(encoding="utf-8") for p in sorted(Path(args.corpus).glob("*.txt"))]
@@ -214,6 +292,51 @@ def cmd_frontier_legal(args: argparse.Namespace) -> int:
         out["citations"] = verify_citations(answer, corpus)
     print(json.dumps(out, ensure_ascii=False, indent=2))
     print(_level_line(choose_level(dc, route), gateway), file=sys.stderr)
+    return 0
+
+
+_PENDING_STUB = json.dumps(
+    {"found": False, "quote": "", "risk": "pending", "comment": "반출 대기"}, ensure_ascii=False
+)
+
+
+def cmd_pouch_answer(args: argparse.Namespace) -> int:
+    """인터넷 구간 전용: 반입된 요청 패키지를 프런티어로 보내 응답 패키지를 만든다."""
+    req = Path(args.request)
+    pkg = json.loads(req.read_text(encoding="utf-8"))
+    level = str((pkg.get("meta") or {}).get("level", ""))
+    if args.via_claude_cli:
+        call: Callable[[str, str], str] = ClaudeCliTransport(model=args.cli_model)
+    elif args.dry_run:
+        call = lambda system, user: _PENDING_STUB  # noqa: E731
+    else:
+        if not (args.routes and args.route):
+            raise ValueError("--routes와 --route, 또는 --via-claude-cli가 필요하다")
+        call = route_caller(_route(args))
+
+    def pii_check(text: str) -> list[str]:
+        # 스키마 전용 요청은 일부러 만든 가짜 값(형식 예시)이 들어 있어 검사하지 않는다.
+        return [] if level == str(TransformLevel.SCHEMA_ONLY) else [h.kind for h in find_pii(text)]
+
+    label = args.cli_model or (
+        "claude-cli" if args.via_claude_cli else "dry-run" if args.dry_run else args.route
+    )
+    reply = answer_request(req, call, label, pii_check)
+    if isinstance(call, ClaudeCliTransport) and call.models_used:
+        reply["model"] = ",".join(call.models_used)
+    out = Path(args.out)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text(json.dumps(reply, ensure_ascii=False, indent=1), encoding="utf-8")
+    print(f"응답 패키지: {out} · 요청 {len(pkg['requests'])}건 · 모델 {reply['model']}")
+    return 0
+
+
+def cmd_recipe_run(args: argparse.Namespace) -> int:
+    rep = run_recipe(args.recipe, args.input, args.output, args.sheet, AuditLog(args.audit), args.expect_sha)
+    print(
+        f"레시피 실행(모델 호출 없음): 입력 {rep.rows_in}행 -> 출력 {rep.rows_out}행, "
+        f"코드 sha256 {rep.code_sha256[:16]}…"
+    )
     return 0
 
 
@@ -303,6 +426,10 @@ def build_parser() -> argparse.ArgumentParser:
         sp.add_argument("--cli-model", help="--via-claude-cli에서 쓸 모델(생략 시 CLI 기본값)")
         sp.add_argument("--terms", help="항상 토큰으로 바꿀 이름·회사명·프로젝트명 목록(한 줄에 하나)")
         sp.add_argument("--dump-sent", help="변환 후 프런티어로 실제 보낸 내용을 이 파일에 저장(검토용)")
+        sp.add_argument(
+            "--pouch", help="폐쇄망 모드: 호출 대신 망연계 반출 패키지를 이 폴더에 만든다(장부 포함)"
+        )
+        sp.add_argument("--pouch-reply", help="폐쇄망 모드: 반입한 응답 패키지로 실행(--pouch와 함께)")
 
     sp = sub.add_parser("frontier-excel", help="프런티어 모델로 엑셀 처리(코드 생성 또는 행 단위)")
     sp.add_argument("input")
@@ -320,6 +447,25 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("--corpus", help="법령·판례 원문 txt 폴더(인용 검증용)")
     frontier_opts(sp)
     sp.set_defaults(func=cmd_frontier_legal)
+
+    sp = sub.add_parser("pouch-answer", help="[인터넷 구간] 망연계 요청 패키지에 프런티어 응답을 만든다")
+    sp.add_argument("request")
+    sp.add_argument("--out", required=True)
+    sp.add_argument("--routes")
+    sp.add_argument("--route")
+    sp.add_argument("--via-claude-cli", action="store_true")
+    sp.add_argument("--cli-model")
+    sp.add_argument("--dry-run", action="store_true")
+    sp.set_defaults(func=cmd_pouch_answer)
+
+    sp = sub.add_parser("recipe-run", help="승인된 변환 레시피를 모델 호출 없이 새 엑셀에 적용")
+    sp.add_argument("recipe")
+    sp.add_argument("input")
+    sp.add_argument("output")
+    sp.add_argument("--sheet", required=True)
+    sp.add_argument("--expect-sha", help="보안팀이 승인한 코드 sha256(앞부분 일치 확인)")
+    sp.add_argument("--audit", default=".soa/audit.jsonl")
+    sp.set_defaults(func=cmd_recipe_run)
 
     sp = sub.add_parser("route-check", help="경로별·등급별 적용 변환 수준 표")
     sp.add_argument("--routes", required=True)
@@ -346,7 +492,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"[중단] {e}", file=sys.stderr)
         _print_findings(e.findings, file=sys.stderr)
         return 2
-    except (ResidualPII, InjectionSuspected, LeakDetected, UnsafeCode) as e:
+    except (ResidualPII, InjectionSuspected, LeakDetected, UnsafeCode, PouchError, RecipeMismatch) as e:
         print(f"[차단] {e}", file=sys.stderr)
         return 4
     except MissingKey as e:

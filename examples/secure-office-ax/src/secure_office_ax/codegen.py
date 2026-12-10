@@ -390,8 +390,21 @@ def apply_codegen_to_workbook(
         "codegen", "request_code", system + "\n" + user, code, model=model.model, meta={"rows_in": len(rows)}
     )
     validate_code(code)
-    out_rows = run_transform(code, rows, timeout)
+    report = _execute_and_write(src, dst, rows, code, model.model, audit, timeout)
+    save_recipe(dst.with_suffix(".recipe.json"), schema, instruction, code, model.model)
+    return report
 
+
+def _execute_and_write(
+    src: Path,
+    dst: Path,
+    rows: list[dict[str, Any]],
+    code: str,
+    model_name: str,
+    audit: AuditLog,
+    timeout: int,
+) -> CodegenReport:
+    out_rows = run_transform(code, rows, timeout)
     wb = load_workbook(src)
     if RESULT_SHEET in wb.sheetnames:
         del wb[RESULT_SHEET]
@@ -412,10 +425,63 @@ def apply_codegen_to_workbook(
         "run_transform",
         code,
         json.dumps(out_rows, ensure_ascii=False, default=str),
-        model=model.model,
+        model=model_name,
         meta={"rows_in": len(rows), "rows_out": len(out_rows)},
     )
     return CodegenReport(len(rows), len(out_rows), digest, False, code_path)
+
+
+class RecipeMismatch(Exception):
+    """레시피가 변조됐거나 입력 시트 구조가 레시피와 다르다."""
+
+
+def _columns(schema: SheetSchema) -> list[list[str]]:
+    return [[c.name, c.inferred_type] for c in schema.columns]
+
+
+def save_recipe(path: Path, schema: SheetSchema, instruction: str, code: str, model_name: str) -> None:
+    """검증을 통과한 변환 코드를 재사용 레시피로 남긴다(실제 값 없음: 열 이름·타입·코드만)."""
+    recipe = {
+        "format": "soa-recipe/1",
+        "instruction": instruction,
+        "columns": _columns(schema),
+        "code": code,
+        "code_sha256": sha256_hex(code),
+        "model": model_name,
+        "created": datetime.now().astimezone().isoformat(timespec="seconds"),
+    }
+    path.write_text(json.dumps(recipe, ensure_ascii=False, indent=1), encoding="utf-8")
+
+
+def run_recipe(
+    recipe_path: str | os.PathLike[str],
+    in_path: str | os.PathLike[str],
+    out_path: str | os.PathLike[str],
+    sheet: str,
+    audit: AuditLog,
+    expect_sha: str | None = None,
+    timeout: int = 20,
+) -> CodegenReport:
+    """모델 호출 없이 승인된 레시피를 새 파일에 다시 적용한다(완전 오프라인)."""
+    recipe = json.loads(Path(recipe_path).read_text(encoding="utf-8"))
+    code = str(recipe.get("code", ""))
+    digest = sha256_hex(code)
+    if recipe.get("format") != "soa-recipe/1" or digest != recipe.get("code_sha256"):
+        raise RecipeMismatch("레시피 코드와 기록된 해시가 다르다(변조 의심)")
+    if expect_sha and not digest.startswith(expect_sha.lower()):
+        raise RecipeMismatch("승인된 해시와 레시피 코드 해시가 다르다")
+    src, dst = Path(in_path).resolve(), Path(out_path).resolve()
+    if src == dst:
+        raise ValueError("입력과 출력 경로가 같다. 원본은 덮어쓰지 않는다.")
+    schema = describe_sheet(src, sheet)
+    got, want = _columns(schema), recipe.get("columns")
+    if [c[0] for c in got] != [c[0] for c in want]:
+        raise RecipeMismatch(
+            f"열 구성이 레시피와 다르다: 레시피 {[c[0] for c in want]} / 입력 {[c[0] for c in got]}"
+        )
+    validate_code(code)
+    rows = read_rows(src, sheet)
+    return _execute_and_write(src, dst, rows, code, f"recipe:{digest[:12]}", audit, timeout)
 
 
 def _cell(v: Any) -> Any:

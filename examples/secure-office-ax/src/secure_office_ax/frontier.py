@@ -319,3 +319,16 @@ class ClaudeCliTransport:
             if m not in self.models_used:
                 self.models_used.append(m)
         return str(data.get("result", ""))
+
+
+def route_caller(route: FrontierRoute, timeout: float = 120) -> Callable[[str, str], str]:
+    """경로의 HTTPS 엔드포인트를 그대로 부르는 함수(변환 없음). 망연계 응답기처럼 이미 변환된 프롬프트용."""
+    parsed = urlparse(route.base_url)
+    if parsed.scheme != "https" or (parsed.hostname or "").lower() != route.host:
+        raise EgressBlocked(f"경로 '{route.name}'의 호스트가 허용 목록과 달라 차단했다")
+    key = os.environ.get(route.api_key_env, "")
+    if not key:
+        raise MissingKey(f"환경변수 {route.api_key_env}에 API 키가 없다")
+    endpoint = f"{route.base_url.rstrip('/')}/chat/completions"
+    headers = {"Authorization": f"Bearer {key}", **route.extra_headers}
+    return lambda system, user: _post_chat(endpoint, route.model, system, user, headers, timeout)

@@ -27,7 +27,9 @@ class Stub:
 
 
 def test_review_grounded_with_rule_model(tmp_path):
-    res = review_contract(CONTRACT, ["손해배상", "비밀유지", "위약벌"], RuleBasedLLM(), PiiVault(), AuditLog(tmp_path / "a"))
+    res = review_contract(
+        CONTRACT, ["손해배상", "비밀유지", "위약벌"], RuleBasedLLM(), PiiVault(), AuditLog(tmp_path / "a")
+    )
     by = {r.item: r for r in res}
     assert by["손해배상"].found and by["손해배상"].grounded and by["손해배상"].risk == "high"
     assert by["비밀유지"].grounded and "제8조" in by["비밀유지"].quote
@@ -70,7 +72,14 @@ def test_extract_citations():
         "대법원 2018. 10. 30. 선고 2014다61654 판결, 2019다12345, 2020도1234, 2021두56789."
     )
     got = extract_citations(text)
-    for c in ("민법 제750조", "「개인정보 보호법」 제15조제1항", "제3조의2", "2019다12345", "2020도1234", "2021두56789"):
+    for c in (
+        "민법 제750조",
+        "「개인정보 보호법」 제15조제1항",
+        "제3조의2",
+        "2019다12345",
+        "2020도1234",
+        "2021두56789",
+    ):
         assert c in got, c
     assert "대법원 2018. 10. 30. 선고 2014다61654 판결" in got
     assert "2014다61654" not in got

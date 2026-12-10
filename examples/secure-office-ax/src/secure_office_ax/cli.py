@@ -8,6 +8,7 @@ import socket
 import sys
 from dataclasses import asdict
 from pathlib import Path
+from typing import TextIO
 
 from .audit import AuditLog
 from .excel_ax import UnsafeWorkbook, process_workbook
@@ -19,7 +20,7 @@ from .xlsx_guard import Finding, scan_workbook
 EGRESS_TARGETS = (("1.1.1.1", 443), ("8.8.8.8", 53), ("api.openai.com", 443))
 
 
-def _print_findings(findings: list[Finding], file=sys.stdout) -> None:
+def _print_findings(findings: list[Finding], file: TextIO = sys.stdout) -> None:
     if not findings:
         print("발견된 위험 없음", file=file)
         return

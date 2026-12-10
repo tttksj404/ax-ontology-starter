@@ -27,7 +27,9 @@ class UnsafeWorkbook(Exception):
     def __init__(self, findings: list[Finding]) -> None:
         self.findings = findings
         high = [f for f in findings if f.severity == "high"]
-        super().__init__(f"위험한 통합 문서라 처리를 중단했다(high {len(high)}건). 모델에는 아무것도 보내지 않았다.")
+        super().__init__(
+            f"위험한 통합 문서라 처리를 중단했다(high {len(high)}건). 모델에는 아무것도 보내지 않았다."
+        )
 
 
 @dataclass

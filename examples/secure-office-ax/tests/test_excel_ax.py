@@ -106,8 +106,15 @@ def test_allow_risky_proceeds_and_unknown_column_errors(tmp_path):
     assert any(f.severity == "high" for f in report.findings)
     with pytest.raises(ValueError):
         process_workbook(
-            tmp_path / "in.xlsx", tmp_path / "o2.xlsx", "문의", ["없는열"], "x", Spy(), PiiVault(),
-            AuditLog(tmp_path / "a2"), block_on_high=False,
+            tmp_path / "in.xlsx",
+            tmp_path / "o2.xlsx",
+            "문의",
+            ["없는열"],
+            "x",
+            Spy(),
+            PiiVault(),
+            AuditLog(tmp_path / "a2"),
+            block_on_high=False,
         )
 
 

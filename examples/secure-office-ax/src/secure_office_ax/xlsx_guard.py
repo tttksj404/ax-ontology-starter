@@ -123,8 +123,8 @@ def scan_workbook(path: str | os.PathLike[str]) -> list[Finding]:
                 hidden_cols.update(range(lo, (d.max or lo) + 1))
         seen: set[str] = set()
 
-        def add(sev: str, code: str, loc: str, detail: str) -> None:
-            out.append(Finding(sev, code, f"{ws.title}!{loc}", detail))
+        def add(sev: str, code: str, loc: str, detail: str, title: str = ws.title) -> None:
+            out.append(Finding(sev, code, f"{title}!{loc}", detail))
 
         for row in ws.iter_rows():
             for cell in row:

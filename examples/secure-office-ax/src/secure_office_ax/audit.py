@@ -25,7 +25,9 @@ def _check_meta(meta: dict[str, Any]) -> None:
     for key, val in meta.items():
         if isinstance(val, dict):
             _check_meta(val)
-        elif not (val is None or isinstance(val, (bool, int, float)) or (isinstance(val, str) and len(val) <= 64)):
+        elif not (
+            val is None or isinstance(val, (bool, int, float)) or (isinstance(val, str) and len(val) <= 64)
+        ):
             raise ValueError(f"meta['{key}']에는 숫자나 64자 이하 문자열만 넣을 수 있다")
 
 

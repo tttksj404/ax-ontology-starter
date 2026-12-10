@@ -30,7 +30,7 @@ def rrn_checksum_ok(d: str, foreigner: bool = False) -> bool:
     if len(d) != 13 or not d.isdigit():
         return False
     weights = [2, 3, 4, 5, 6, 7, 8, 9, 2, 3, 4, 5]
-    check = (11 - sum(int(a) * w for a, w in zip(d[:12], weights)) % 11) % 10
+    check = (11 - sum(int(a) * w for a, w in zip(d[:12], weights, strict=False)) % 11) % 10
     last = int(d[12])
     return check == last or (foreigner and (check + 2) % 10 == last)
 
@@ -40,7 +40,7 @@ def biz_checksum_ok(d: str) -> bool:
     if len(d) != 10 or not d.isdigit():
         return False
     weights = [1, 3, 7, 1, 3, 7, 1, 3, 5]
-    total = sum(int(a) * w for a, w in zip(d[:9], weights)) + (int(d[8]) * 5) // 10
+    total = sum(int(a) * w for a, w in zip(d[:9], weights, strict=False)) + (int(d[8]) * 5) // 10
     return (10 - total % 10) % 10 == int(d[9])
 
 

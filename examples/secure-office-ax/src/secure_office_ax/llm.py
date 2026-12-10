@@ -94,7 +94,8 @@ class LocalLLM:
                 "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}],
             }
         ).encode()
-        req = urllib.request.Request(
+        # 스킴·호스트는 _check_egress에서 http/https와 허용 호스트로 이미 제한했다.
+        req = urllib.request.Request(  # noqa: S310
             f"{self.base_url}/v1/chat/completions",
             data=body,
             headers={"Content-Type": "application/json"},
@@ -105,7 +106,15 @@ class LocalLLM:
             with opener.open(req, timeout=self.timeout) as resp:
                 data = json.load(resp)
             content = data["choices"][0]["message"]["content"]
-        except (urllib.error.URLError, TimeoutError, OSError, ValueError, KeyError, IndexError, TypeError) as e:
+        except (
+            urllib.error.URLError,
+            TimeoutError,
+            OSError,
+            ValueError,
+            KeyError,
+            IndexError,
+            TypeError,
+        ) as e:
             raise LLMError(f"모델 서버 호출 실패: {type(e).__name__}") from e
         return _THINK.sub("", str(content)).strip()
 
@@ -146,5 +155,10 @@ class RuleBasedLLM:
         for line in contract.splitlines():
             if line.strip() and any(t in line for t in terms):
                 risk = "high" if any(w in line for w in _RISKY) else "medium"
-                return {"found": True, "quote": line.strip(), "risk": risk, "comment": "규칙 기반 판정(키워드 일치)"}
+                return {
+                    "found": True,
+                    "quote": line.strip(),
+                    "risk": risk,
+                    "comment": "규칙 기반 판정(키워드 일치)",
+                }
         return {"found": False, "quote": "", "risk": "low", "comment": "해당 조항을 찾지 못함"}
